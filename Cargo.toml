@@ -1,0 +1,45 @@
+[package]
+build       = "build.rs"
+description = "一个简单的翻译软件"
+edition     = "2021"
+name        = "Trans"
+version     = "0.1.0"
+
+[dependencies]
+aes                   = "0.8"
+base64                = "0.22"
+cbc                   = "0.1"
+gpui                  = { version = "0.2.2" }
+gpui-component        = { version = "0.5.1" }
+gpui-component-assets = { version = "0.5.1" }
+md5                   = "0.7"
+reqwest               = { version = "0.12.24", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde                 = { version = "1.0", features = ["derive"] }
+serde_json            = { version = "1.0" }
+
+[target.'cfg(windows)'.dependencies]
+global-hotkey     = { version = "0.7.0" }
+raw-window-handle = { version = "0.6" }
+tray-icon         = { version = "0.21.3" }
+windows-sys       = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+# smallvec is included here for convenience, it is used by gpui when creating
+# components that can have children. uncomment this line or
+# use `cargo add smallvec` to add it to your project
+#smallvec = "1.13.2"
+
+[build-dependencies]
+winresource = { version = "0.1" }
+
+[package.metadata.winresource]
+FileDescription = "一个简单的翻译软件"
+LegalCopyright  = "Copyright @ 2026 chenxiang@outlook.com"
+
+[profile.dev]
+incremental = true # 以较小的步骤编译您的二进制文件。
+
+[profile.release]
+codegen-units = 1       # 允许 LLVM 执行更好的优化。
+lto           = true    # 启用链接时优化。
+opt-level     = "s"     # 优先考虑小的二进制文件大小。如果您更喜欢速度，请使用 `3`。
+panic         = "abort" # 通过禁用 panic 处理程序来提高性能。
+strip         = true    # 确保移除调试符号。
