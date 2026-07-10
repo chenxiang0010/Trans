@@ -1,37 +1,48 @@
 # Trans
 
-基于 `gpui` + `gpui-component` 的 Windows 输入翻译应用。
+基于 `gpui` + `gpui-component` 的 Windows 桌面翻译工具，常驻托盘。
 
-## 当前功能
+## 功能
 
-- 仅保留输入翻译（支持多引擎）
-- 翻译引擎下拉切换：`caiyun`（默认）、`tencent`、`volcengine`、`youdao`
-- 会记住上次选择的翻译引擎（配置文件：`%APPDATA%\Trans\settings.json`）
-- 提供“重置设置”按钮，可一键恢复默认引擎 `caiyun`
+- **输入翻译**：停止输入约 0.6s 自动翻译，也可按 `Enter` 或点击「翻译」立即翻译
+- **划词翻译**：在任意程序中划选或双击选中文本后，光标旁会弹出翻译图标，点击即取词翻译（可在托盘菜单关闭）；也可选中后直接按 `Ctrl+Alt+Z`
+- **多引擎 + 自动降级**：`彩云`（默认）/`腾讯`/`火山`/`有道`，当前引擎失败时自动切换到下一个可用引擎，状态栏会注明实际使用的引擎与耗时
+- **设置持久化**：引擎、源/目标语言、划词开关保存在 `%APPDATA%\Trans\settings.json`，可一键恢复默认
+- **单实例**：重复启动会唤起已运行实例的窗口
+
+## 快捷键
+
+| 快捷键 | 作用 |
+|---|---|
+| `Ctrl+Alt+X` | 显示 / 隐藏翻译窗口（全局） |
+| `Ctrl+Alt+Z` | 取词翻译选中文本（全局） |
+| `Enter` | 翻译 |
+| `Ctrl+Enter` | 输入框内换行 |
+| `Esc` | 隐藏窗口到托盘 |
 
 ## 代码结构
 
-- `src/main.rs`：应用入口、窗口/托盘/热键/单实例管理
+- `src/main.rs`：应用入口、单实例检测
 - `src/runtime/`：运行时模块
-  - `src/runtime/app.rs`：应用启动与事件循环
-  - `src/runtime/window.rs`：窗口打开/聚焦与置顶、隐藏
-  - `src/runtime/hotkey.rs`：全局快捷键注册
-  - `src/runtime/single_instance.rs`：单实例互斥
-  - `src/runtime/tray/`：托盘菜单与图标
+  - `app.rs`：应用启动、按键绑定与事件循环
+  - `window.rs`：窗口打开/聚焦/置顶/隐藏、划词结果注入
+  - `hotkey.rs`：全局快捷键注册（Ctrl+Alt+X / Ctrl+Alt+Z）
+  - `capture.rs`：模拟 Ctrl+C 取词并触发翻译
+  - `mouse_hook.rs`：低级鼠标钩子，检测划选动作
+  - `select_icon.rs`：划词后的悬浮翻译图标窗口（不抢焦点）
+  - `single_instance.rs`：单实例互斥与唤起信号
+  - `tray/`：托盘图标与菜单（打开 / 划词开关 / 退出）
 - `src/ui/`：翻译窗口模块
-  - `src/ui/state.rs`：视图状态初始化与基础工具方法
-  - `src/ui/actions.rs`：交互事件处理（翻译/切换/重置）
-  - `src/ui/render.rs`：UI 渲染逻辑
-  - `src/ui/options.rs`：语言选项常量
+  - `state.rs`：视图状态初始化、输入防抖自动翻译
+  - `actions.rs`：翻译/复制/清空/语言切换等交互逻辑
+  - `render.rs`：界面渲染（gpui-component 主题、自定义标题栏）
+  - `options.rs`：语言与引擎选项
 - `src/translator/`：翻译引擎模块
-  - `src/translator/dispatch.rs`：引擎分发入口
-  - `src/translator/settings.rs`：引擎配置持久化
-  - `src/translator/lang.rs`：语言归一化与映射
-  - `src/translator/utils.rs`：通用工具函数
-  - `src/translator/providers/`：各引擎实现（彩云/腾讯/火山/有道）
-- 程序启动后默认驻留系统托盘
-- 托盘右键菜单仅有两项：`打开输入翻译`、`退出`
-- 保留全局快捷键：`Ctrl+Alt+X`（唤起输入翻译窗口）
+  - `dispatch.rs`：引擎分发与失败自动降级
+  - `settings.rs`：配置持久化
+  - `lang.rs`：语言归一化与映射
+  - `utils.rs`：共享 HTTP 客户端等工具
+  - `providers/`：各引擎实现（彩云/腾讯/火山/有道）
 
 ## 运行
 
@@ -41,11 +52,11 @@ cargo run
 
 说明：
 
-- 执行 `cargo run` 后不会立即弹出主窗口，这是预期行为
-- 请在任务栏托盘图标上右键，点击 `打开输入翻译` 打开输入翻译窗口
-- 或直接按 `Ctrl+Alt+X` 唤起输入翻译窗口
-- 点击托盘菜单 `退出` 可完全退出程序
-- 点击窗口右上角关闭按钮会隐藏到托盘，不会退出程序
+- 启动后不弹主窗口，程序驻留系统托盘（预期行为）
+- 按 `Ctrl+Alt+X` 或托盘右键菜单「打开输入翻译」打开窗口
+- 点击窗口关闭按钮 / 按 `Esc` 会隐藏到托盘，不会退出
+- 托盘菜单「划词翻译」可开关划词图标功能
+- 托盘菜单「退出」完全退出程序
 
 ## 打包（可选）
 

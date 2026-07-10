@@ -1,4 +1,36 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub fn http_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(HTTP_TIMEOUT)
+            .build()
+            .expect("failed to create http client")
+    })
+}
+
+pub fn read_success_text(response: reqwest::blocking::Response) -> Result<String, String> {
+    let status = response.status();
+    let text = response
+        .text()
+        .map_err(|err| format!("failed to read response body: {err}"))?;
+
+    if !status.is_success() {
+        return Err(format!("Http Request Error\nHttp Status: {status}\n{text}"));
+    }
+
+    Ok(text)
+}
+
+pub fn parse_json(text: &str) -> Result<Value, String> {
+    serde_json::from_str(text).map_err(|err| format!("invalid json response: {err}; body={text}"))
+}
 
 pub fn next_request_id() -> u64 {
     let millis = SystemTime::now()

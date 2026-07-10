@@ -1,11 +1,9 @@
-use std::time::Duration;
-
 use reqwest::header::CONTENT_TYPE;
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::translator::lang::engine_lang;
 use crate::translator::types::TranslateEngine;
+use crate::translator::utils::{http_client, parse_json, read_success_text};
 
 const VOLCENGINE_URL: &str = "https://translate.volcengine.com/crx/translate/v1";
 
@@ -31,32 +29,15 @@ pub fn translate(text: &str, from: &str, to: &str) -> Result<String, String> {
         text: source,
     };
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|err| format!("failed to create http client: {err}"))?;
-
-    let response = client
+    let response = http_client()
         .post(VOLCENGINE_URL)
         .header(CONTENT_TYPE, "application/json")
         .json(&body)
         .send()
         .map_err(|err| format!("request failed: {err}"))?;
 
-    let status = response.status();
-    let response_text = response
-        .text()
-        .map_err(|err| format!("failed to read response body: {err}"))?;
-
-    if !status.is_success() {
-        return Err(format!(
-            "Http Request Error\nHttp Status: {}\n{}",
-            status, response_text
-        ));
-    }
-
-    let value: Value = serde_json::from_str(&response_text)
-        .map_err(|err| format!("invalid json response: {err}; body={response_text}"))?;
+    let response_text = read_success_text(response)?;
+    let value = parse_json(&response_text)?;
 
     if let Some(target) = value.get("translation").and_then(|v| v.as_str()) {
         return Ok(target.to_string());

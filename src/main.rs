@@ -14,6 +14,8 @@ fn main() {
     #[cfg(target_os = "windows")]
     {
         if !runtime::acquire_single_instance() {
+            // 已有实例在运行：通知它弹出窗口，然后退出
+            runtime::notify_existing_instance();
             return;
         }
 

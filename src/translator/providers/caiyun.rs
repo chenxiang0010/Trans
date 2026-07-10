@@ -1,11 +1,8 @@
-use std::time::Duration;
-
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE, USER_AGENT};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::translator::lang::normalize_lang;
-use crate::translator::utils::next_request_id;
+use crate::translator::utils::{http_client, next_request_id, parse_json, read_success_text};
 
 const CAIYUN_URL: &str = "https://interpreter.cyapi.cn/v1/translator";
 const CAIYUN_AUTH: &str = "token ssdj273ksdiwi923bsd9";
@@ -51,32 +48,15 @@ pub fn translate(text: &str, from: &str, to: &str) -> Result<String, String> {
     headers.insert("x-authorization", HeaderValue::from_static(CAIYUN_AUTH));
     headers.insert(USER_AGENT, HeaderValue::from_static(CAIYUN_UA));
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|err| format!("failed to create http client: {err}"))?;
-
-    let response = client
+    let response = http_client()
         .post(CAIYUN_URL)
         .headers(headers)
         .json(&body)
         .send()
         .map_err(|err| format!("request failed: {err}"))?;
 
-    let status = response.status();
-    let response_text = response
-        .text()
-        .map_err(|err| format!("failed to read response body: {err}"))?;
-
-    if !status.is_success() {
-        return Err(format!(
-            "Http Request Error\nHttp Status: {}\n{}",
-            status, response_text
-        ));
-    }
-
-    let value: Value = serde_json::from_str(&response_text)
-        .map_err(|err| format!("invalid json response: {err}; body={response_text}"))?;
+    let response_text = read_success_text(response)?;
+    let value = parse_json(&response_text)?;
 
     if let Some(target) = value.get("target").and_then(|v| v.as_str()) {
         return Ok(target.to_string());

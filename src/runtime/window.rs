@@ -1,5 +1,5 @@
 use gpui::*;
-use gpui_component::Root;
+use gpui_component::{Root, TitleBar};
 
 use crate::runtime::state::RuntimeState;
 use crate::ui::TranslatorView;
@@ -10,8 +10,8 @@ use raw_window_handle::RawWindowHandle;
 use windows_sys::Win32::Foundation::HWND;
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SetWindowPos, ShowWindowAsync, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
-    SW_SHOWNORMAL,
+    IsWindowVisible, SetForegroundWindow, SetWindowPos, ShowWindowAsync, HWND_TOPMOST,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNORMAL,
 };
 
 pub fn open_or_focus_input_window(cx: &mut App) {
@@ -44,6 +44,11 @@ pub fn open_or_focus_input_window(cx: &mut App) {
     if let Ok(window_handle) = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Trans".into()),
+                ..TitleBar::title_bar_options()
+            }),
+            window_min_size: Some(size(px(520.0), px(520.0))),
             ..Default::default()
         },
         |window, cx| {
@@ -71,8 +76,49 @@ pub fn open_or_focus_input_window(cx: &mut App) {
     }
 }
 
+/// 热键切换：窗口可见则隐藏，否则打开/唤起。
+pub fn toggle_input_window(cx: &mut App) {
+    let existing_window =
+        cx.update_global(|state: &mut RuntimeState, _| state.window);
+
+    if let Some(handle) = existing_window {
+        let mut hidden = false;
+        let _ = handle.update(cx, |_, window, _| {
+            if is_window_visible(window) {
+                hide_window_to_tray(window);
+                hidden = true;
+            }
+        });
+        if hidden {
+            return;
+        }
+    }
+
+    open_or_focus_input_window(cx);
+}
+
+/// 打开（或唤起）窗口，写入文本并立即翻译；用于划词翻译。
+pub fn open_input_window_with_text(cx: &mut App, text: String) {
+    open_or_focus_input_window(cx);
+
+    let (existing_window, existing_view) =
+        cx.update_global(|state: &mut RuntimeState, _| (state.window, state.view.clone()));
+
+    let (Some(handle), Some(view)) = (existing_window, existing_view) else {
+        return;
+    };
+
+    let _ = handle.update(cx, |_, window, cx| {
+        if let Some(view) = view.upgrade() {
+            view.update(cx, |view, cx| {
+                view.set_source_text_and_translate(text, window, cx);
+            });
+        }
+    });
+}
+
 #[cfg(target_os = "windows")]
-fn hide_window_to_tray(window: &Window) {
+pub fn hide_window_to_tray(window: &Window) {
     let Some(hwnd) = window_hwnd(window) else {
         return;
     };
@@ -82,6 +128,9 @@ fn hide_window_to_tray(window: &Window) {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+pub fn hide_window_to_tray(_: &Window) {}
+
 #[cfg(target_os = "windows")]
 fn show_window_from_tray(window: &Window) {
     let Some(hwnd) = window_hwnd(window) else {
@@ -90,7 +139,26 @@ fn show_window_from_tray(window: &Window) {
 
     unsafe {
         ShowWindowAsync(hwnd, SW_SHOWNORMAL);
+        // 尽力抢占前台焦点，让唤起后可以直接输入
+        SetForegroundWindow(hwnd);
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_window_from_tray(_: &Window) {}
+
+#[cfg(target_os = "windows")]
+fn is_window_visible(window: &Window) -> bool {
+    let Some(hwnd) = window_hwnd(window) else {
+        return false;
+    };
+
+    unsafe { IsWindowVisible(hwnd) != 0 }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_window_visible(_: &Window) -> bool {
+    true
 }
 
 #[cfg(target_os = "windows")]
@@ -105,8 +173,11 @@ fn set_window_always_on_top(window: &Window) {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
+fn set_window_always_on_top(_: &Window) {}
+
 #[cfg(target_os = "windows")]
-fn window_hwnd(window: &Window) -> Option<HWND> {
+pub(crate) fn window_hwnd(window: &Window) -> Option<HWND> {
     let window_handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
     let raw = window_handle.as_raw();
     let RawWindowHandle::Win32(win32) = raw else {

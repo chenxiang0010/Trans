@@ -13,6 +13,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui-component-assets",
+ "image",
  "md5",
  "raw-window-handle",
  "reqwest",

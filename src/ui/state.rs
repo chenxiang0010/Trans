@@ -1,91 +1,157 @@
+use std::time::Duration;
+
 use gpui::*;
-use gpui_component::input::{InputEvent, InputState, Position};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::select::{SelectEvent, SelectState};
+use gpui_component::IndexPath;
 
-use crate::translator::load_persisted_engine;
+use crate::translator::{load_settings, ENGINE_OPTIONS};
 
-use super::{LanguagePicker, TranslatorView};
+use super::options::{
+    source_lang_items, target_lang_items, EngineItem, LangItem, SOURCE_LANG_OPTIONS,
+    TARGET_LANG_OPTIONS,
+};
+use super::{StatusKind, TranslatorView};
+
+const AUTO_TRANSLATE_DEBOUNCE: Duration = Duration::from_millis(600);
+
+fn valid_lang(code: &str, options: &[(&'static str, &'static str)], fallback: &'static str) -> &'static str {
+    options
+        .iter()
+        .find(|(candidate, _)| *candidate == code)
+        .map(|(candidate, _)| *candidate)
+        .unwrap_or(fallback)
+}
+
+pub(super) fn static_source_lang(code: &str) -> &'static str {
+    valid_lang(code, &SOURCE_LANG_OPTIONS, "auto")
+}
+
+pub(super) fn static_target_lang(code: &str) -> &'static str {
+    valid_lang(code, &TARGET_LANG_OPTIONS, "zh")
+}
 
 impl TranslatorView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = load_settings();
+        let engine = settings.engine();
+        let source_lang = static_source_lang(&settings.source_lang);
+        let target_lang = static_target_lang(&settings.target_lang);
+
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .multi_line(true)
-                .rows(7)
-                .placeholder("输入要翻译的文本")
+                .rows(6)
+                .placeholder("输入或粘贴要翻译的文本，停顿后自动翻译")
         });
 
-        let engine = load_persisted_engine();
+        let output = cx.new(|cx| {
+            InputState::new(window, cx)
+                .multi_line(true)
+                .placeholder("译文将显示在这里")
+        });
 
-        let view = Self {
-            input,
-            output_text: String::new(),
-            status_text: "准备就绪".to_string(),
-            translating: false,
-            request_seq: 0,
-            source_lang: "auto".to_string(),
-            target_lang: "zh".to_string(),
-            engine,
-            language_picker: LanguagePicker::None,
-            input_value_last: String::new(),
-            input_value_prev: String::new(),
-            ignore_next_input_change: false,
-        };
+        let source_index = SOURCE_LANG_OPTIONS
+            .iter()
+            .position(|(code, _)| *code == source_lang);
+        let source_select = cx.new(|cx| {
+            SelectState::new(
+                source_lang_items(),
+                source_index.map(IndexPath::new),
+                window,
+                cx,
+            )
+        });
+
+        let target_index = TARGET_LANG_OPTIONS
+            .iter()
+            .position(|(code, _)| *code == target_lang);
+        let target_select = cx.new(|cx| {
+            SelectState::new(
+                target_lang_items(),
+                target_index.map(IndexPath::new),
+                window,
+                cx,
+            )
+        });
+
+        let engine_index = ENGINE_OPTIONS.iter().position(|candidate| *candidate == engine);
+        let engine_select = cx.new(|cx| {
+            SelectState::new(
+                ENGINE_OPTIONS.iter().copied().map(EngineItem).collect::<Vec<_>>(),
+                engine_index.map(IndexPath::new),
+                window,
+                cx,
+            )
+        });
+
+        cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+            if let InputEvent::Change = event {
+                if this.suppress_auto_translate {
+                    this.suppress_auto_translate = false;
+                    return;
+                }
+                this.schedule_auto_translate(window, cx);
+            }
+        })
+        .detach();
 
         cx.subscribe_in(
-            &view.input,
+            &source_select,
             window,
-            |this, input, event, window, cx| match event {
-                InputEvent::Change => {
-                    if this.ignore_next_input_change {
-                        this.ignore_next_input_change = false;
-                        return;
-                    }
-
-                    let current_value = input.read(cx).value().to_string();
-                    this.input_value_prev =
-                        std::mem::replace(&mut this.input_value_last, current_value);
+            |this, _, event: &SelectEvent<Vec<LangItem>>, window, cx| {
+                let SelectEvent::Confirm(value) = event;
+                if let Some(code) = value {
+                    this.set_source_language(code, window, cx);
                 }
-                InputEvent::PressEnter { secondary } => {
-                    if *secondary {
-                        return;
-                    }
-
-                    if this.input_value_last != this.input_value_prev {
-                        let restore_value = this.input_value_prev.clone();
-                        let restore_pos = Self::text_end_position(&restore_value);
-                        this.ignore_next_input_change = true;
-                        input.update(cx, |input, cx| {
-                            input.set_value(&restore_value, window, cx);
-                            input.set_cursor_position(restore_pos, window, cx);
-                        });
-                        this.input_value_last = restore_value;
-                    }
-
-                    this.translate_input_text(window, cx);
-                }
-                _ => {}
             },
         )
         .detach();
 
+        cx.subscribe_in(
+            &target_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<LangItem>>, window, cx| {
+                let SelectEvent::Confirm(value) = event;
+                if let Some(code) = value {
+                    this.set_target_language(code, window, cx);
+                }
+            },
+        )
+        .detach();
+
+        cx.subscribe_in(
+            &engine_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<EngineItem>>, window, cx| {
+                let SelectEvent::Confirm(value) = event;
+                if let Some(engine) = value {
+                    this.set_engine(*engine, window, cx);
+                }
+            },
+        )
+        .detach();
+
+        let view = Self {
+            input,
+            output,
+            source_select,
+            target_select,
+            engine_select,
+            status_kind: StatusKind::Ready,
+            status_text: "准备就绪".to_string(),
+            translating: false,
+            request_seq: 0,
+            debounce_seq: 0,
+            last_request_key: None,
+            source_lang: source_lang.to_string(),
+            target_lang: target_lang.to_string(),
+            engine,
+            suppress_auto_translate: false,
+        };
+
         view.focus_input(window, cx);
         view
-    }
-
-    fn text_end_position(text: &str) -> Position {
-        let mut line: u32 = 0;
-        let mut character: u32 = 0;
-
-        for ch in text.chars() {
-            if ch == '\n' {
-                line += 1;
-                character = 0;
-            } else {
-                character += 1;
-            }
-        }
-
-        Position::new(line, character)
     }
 
     pub fn focus_input(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,35 +160,30 @@ impl TranslatorView {
         });
     }
 
-    pub(super) fn lang_picker_label(lang: &str) -> String {
-        format!("{} ▾", Self::lang_label(lang))
-    }
+    pub(super) fn schedule_auto_translate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.debounce_seq += 1;
 
-    pub(super) fn lang_label(lang: &str) -> &'static str {
-        match lang {
-            "auto" => "自动检测",
-            "zh" => "简体中文",
-            "zh-tw" => "中文（繁体）",
-            "en" => "英文",
-            "ar" => "阿拉伯语",
-            "fr" => "法语",
-            "de" => "德语",
-            "el" => "希腊语",
-            "id" => "印尼语",
-            "it" => "意大利语",
-            "ja" => "日语",
-            "ko" => "韩语",
-            "pl" => "波兰语",
-            "pt" => "葡萄牙语",
-            "ru" => "俄语",
-            "es" => "西班牙语",
-            "no" => "挪威语",
-            "sw" => "斯瓦希里语",
-            "th" => "泰语",
-            "tr" => "土耳其语",
-            "vi" => "越南语",
-            "hi" => "印地语",
-            _ => "未知",
+        let text = self.input.read(cx).value().to_string();
+        if text.trim().is_empty() {
+            // 输入被清空时同步清空译文，并作废未完成的请求
+            self.request_seq += 1;
+            self.translating = false;
+            self.last_request_key = None;
+            self.output.update(cx, |output, cx| output.set_value("", window, cx));
+            self.set_status(StatusKind::Ready, "准备就绪", cx);
+            return;
         }
+
+        let seq = self.debounce_seq;
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(AUTO_TRANSLATE_DEBOUNCE).await;
+
+            let _ = this.update_in(cx, |view, window, cx| {
+                if view.debounce_seq == seq {
+                    view.translate_input_text(window, cx);
+                }
+            });
+        })
+        .detach();
     }
 }

@@ -41,12 +41,4 @@ impl TranslateEngine {
             Self::Youdao => "有道",
         }
     }
-
-    pub fn picker_label(self) -> String {
-        format!("翻译引擎：{} ({}) ▾", self.label(), self.code())
-    }
-
-    pub fn option_label(self) -> String {
-        format!("{} ({})", self.label(), self.code())
-    }
 }

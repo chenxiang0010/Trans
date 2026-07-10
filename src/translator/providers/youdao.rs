@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::translator::lang::engine_lang;
 use crate::translator::types::TranslateEngine;
-use crate::translator::utils::build_youdao_cookie;
+use crate::translator::utils::{build_youdao_cookie, http_client, read_success_text};
 
 const YOUDAO_URL: &str = "https://dict.youdao.com/webtranslate";
 const YOUDAO_SIGN_KEY: &str = "Vy4EQ1uwPkUoqvcP1nIu6WiAjxFeA3Y3";
@@ -51,12 +51,7 @@ pub fn translate(text: &str, from: &str, to: &str) -> Result<String, String> {
     form.insert("mysticTime", mystic_time);
     form.insert("keyfrom", "fanyi.web".to_string());
 
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|err| format!("failed to create http client: {err}"))?;
-
-    let response = client
+    let response = http_client()
         .post(YOUDAO_URL)
         .header(
             USER_AGENT,
@@ -69,17 +64,7 @@ pub fn translate(text: &str, from: &str, to: &str) -> Result<String, String> {
         .send()
         .map_err(|err| format!("request failed: {err}"))?;
 
-    let status = response.status();
-    let response_text = response
-        .text()
-        .map_err(|err| format!("failed to read response body: {err}"))?;
-
-    if !status.is_success() {
-        return Err(format!(
-            "Http Request Error\nHttp Status: {}\n{}",
-            status, response_text
-        ));
-    }
+    let response_text = read_success_text(response)?;
 
     let decrypted = decrypt_response(&response_text)?;
     let value: Value = serde_json::from_str(&decrypted)

@@ -19,9 +19,10 @@ serde_json            = { version = "1.0" }
 
 [target.'cfg(windows)'.dependencies]
 global-hotkey     = { version = "0.7.0" }
+image             = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = { version = "0.6" }
 tray-icon         = { version = "0.21.3" }
-windows-sys       = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys       = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # smallvec is included here for convenience, it is used by gpui when creating
 # components that can have children. uncomment this line or
 # use `cargo add smallvec` to add it to your project
