@@ -28,9 +28,10 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowRect, RegisterClassW,
-    ShowWindowAsync, TranslateMessage, UpdateLayeredWindow, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetWindowRect, LoadCursorW,
+    RegisterClassW, ShowWindowAsync, TranslateMessage, UpdateLayeredWindow, IDC_ARROW, SW_HIDE,
+    SW_SHOWNOACTIVATE, ULW_ALPHA, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::runtime::mouse_hook;
@@ -109,6 +110,9 @@ pub fn start_icon_window() {
         wc.lpfnWndProc = Some(DefWindowProcW);
         wc.hInstance = hinstance;
         wc.lpszClassName = class_name.as_ptr();
+        // hCursor 不能为 NULL：DefWindowProc 对 WM_SETCURSOR 只应用类光标，
+        // 本线程又从不调 SetCursor，留空会导致 hover 时一直显示系统忙碌圈。
+        wc.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
         if RegisterClassW(&wc) == 0 {
             eprintln!("注册划词图标窗口类失败");
             return;
