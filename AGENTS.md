@@ -10,6 +10,7 @@
   - 鼠标划选或双击选中文本 → 光标旁弹出悬浮图标（与托盘同源的应用图标）→ 点击取词翻译；
   - 选中后按 `Ctrl+Alt+Z` 直接取词翻译。
   - 实现：低级鼠标钩子（WH_MOUSE_LL）判定拖选（≥15px 且 ≥150ms）或双击（两次按下的间隔/距离在系统双击参数内，GetDoubleClickTime + SM_CXDOUBLECLK）→ 模拟 Ctrl+C（先合成释放 Alt）→ 轮询剪贴板变化 → 注入窗口并翻译。三击（整行选中）会作为又一次双击自然触发。
+  - 双击选词会先用 UI Automation（text_probe.rs）校验双击点下确为文本类元素（Edit/Document/Text 控件或支持 TextPattern）再弹图标，避免在资源管理器空白处、桌面等非文本区域双击时误弹。UIA 是跨进程 COM 调用有延迟，放在独立线程做（VERIFY_SENDER 通道），绝不在鼠标钩子回调里调用；UIA 不可用时退化为放行。
   - 悬浮图标是纯 Win32 分层窗口（UpdateLayeredWindow + 预乘 BGRA，内嵌 assets/app.png），带 WS_EX_NOACTIVATE 不抢焦点；图标的点击判定也在鼠标钩子里做（按下/抬起都落在图标矩形内 → IconClicked），不依赖窗口自身的输入事件。
   - 不用 gpui 窗口做图标的原因：gpui 对“隐藏创建、由外部 Win32 显示”的窗口不应用初始 bounds 且可能不重绘（会显示成 CW_USEDEFAULT 的默认大小或残帧）。
   - 托盘菜单「划词翻译」可开关，状态持久化。

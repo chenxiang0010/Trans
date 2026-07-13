@@ -21,6 +21,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_LBUTTONUP,
 };
 
+#[cfg(target_os = "windows")]
+use crate::runtime::text_probe;
+
 /// 拖动至少这么多物理像素才认为是划选
 #[cfg(target_os = "windows")]
 const DRAG_MIN_DISTANCE: i32 = 15;
@@ -59,6 +62,9 @@ static LAST_CLICK_DOWN: Mutex<Option<(i32, i32, u32)>> = Mutex::new(None);
 /// 本次按下构成了双击（在抬起时若未拖远则按“双击选词”触发）
 #[cfg(target_os = "windows")]
 static DOUBLE_CLICK_PENDING: AtomicBool = AtomicBool::new(false);
+/// 双击选词的 UIA 校验请求通道（校验必须在钩子回调之外的线程做）
+#[cfg(target_os = "windows")]
+static VERIFY_SENDER: OnceLock<Sender<(i32, i32)>> = OnceLock::new();
 
 #[cfg(target_os = "windows")]
 pub fn set_select_icon_enabled(enabled: bool) {
@@ -85,6 +91,18 @@ pub fn start_mouse_hook() {
         return;
     }
     let _ = EVENT_RECEIVER.set(Mutex::new(rx));
+
+    // 双击选词校验线程：确认双击点下确实是文本类元素才弹图标，
+    // 避免在资源管理器空白处等非文本区域双击时误弹
+    let (verify_tx, verify_rx) = channel::<(i32, i32)>();
+    let _ = VERIFY_SENDER.set(verify_tx);
+    std::thread::spawn(move || {
+        for (x, y) in verify_rx {
+            if text_probe::is_text_element_at(x, y) {
+                send_event(MouseHookEvent::SelectionAt { x, y });
+            }
+        }
+    });
 
     std::thread::spawn(|| unsafe {
         let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), std::ptr::null_mut(), 0);
@@ -204,14 +222,15 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                         let long_enough =
                             info.time.wrapping_sub(start_time) >= DRAG_MIN_DURATION_MS;
 
-                        // 双击选词：构成双击且抬起时没有拖远（拖远则走上面的拖选判定）
-                        let double_click_select = double_pending && !dragged;
-
-                        if ((dragged && long_enough) || double_click_select)
-                            && SELECT_ICON_ENABLED.load(Ordering::Relaxed)
-                            && !is_own_window_at(x, y)
-                        {
-                            send_event(MouseHookEvent::SelectionAt { x, y });
+                        if SELECT_ICON_ENABLED.load(Ordering::Relaxed) && !is_own_window_at(x, y) {
+                            if dragged && long_enough {
+                                send_event(MouseHookEvent::SelectionAt { x, y });
+                            } else if double_pending && !dragged {
+                                // 双击选词：先经 UIA 校验双击点确为文本元素再弹图标
+                                if let Some(sender) = VERIFY_SENDER.get() {
+                                    let _ = sender.send((x, y));
+                                }
+                            }
                         }
                     }
                 }

@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 #[cfg(target_os = "windows")]
-use crate::runtime::window::{open_input_window_with_text, open_or_focus_input_window};
+use crate::runtime::window::open_input_window_with_text;
 
 #[cfg(target_os = "windows")]
 const VK_C: u16 = 0x43;
@@ -55,6 +55,9 @@ pub fn send_copy_shortcut() {
 }
 
 /// 划词翻译：模拟 Ctrl+C 复制选中文本，等剪贴板更新后取词翻译。
+///
+/// 仅当剪贴板确实被刷新为新的非空文本时才翻译；若什么都没选中
+/// （Ctrl+C 复制不到内容、剪贴板保持原样），不拿旧剪贴板内容翻译。
 #[cfg(target_os = "windows")]
 pub async fn capture_selection_and_translate(cx: &mut AsyncApp) {
     let before = clipboard_text(cx);
@@ -69,21 +72,16 @@ pub async fn capture_selection_and_translate(cx: &mut AsyncApp) {
             .await;
 
         let current = clipboard_text(cx);
-        if current.as_deref().unwrap_or("").trim().is_empty() {
-            continue;
-        }
-        if current != before {
+        // clipboard_text 已过滤空白，这里只需确认取到了内容且相对复制前有变化
+        if current.is_some() && current != before {
             captured = current;
             break;
         }
-        // 剪贴板没变化：可能选中内容与原剪贴板相同，留作保底
-        captured = current;
     }
 
-    let _ = cx.update(|cx| match captured {
-        Some(text) => open_input_window_with_text(cx, text),
-        None => open_or_focus_input_window(cx),
-    });
+    if let Some(text) = captured {
+        let _ = cx.update(|cx| open_input_window_with_text(cx, text));
+    }
 }
 
 #[cfg(target_os = "windows")]

@@ -5,6 +5,7 @@ mod mouse_hook;
 mod select_icon;
 mod single_instance;
 mod state;
+mod text_probe;
 mod tray;
 mod window;
 
